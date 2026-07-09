@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Transcriptor Directo de partituras MusicXML a notación de solfeo (DO RE MI) para txistu. Bizkeliza Gaztetxuak.">
+    <title>Transcriptor Directo · Gaztetxuak</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --bg:        #f4f2ee;
+            --surface:   #ffffff;
+            --surface2:  #f0ede8;
+            --border:    rgba(0,0,0,0.11);
+            --border2:   rgba(0,0,0,0.20);
+            --text:      #1a1a1a;
+            --text2:     #555;
+            --text3:     #999;
+            --accent:    #1c5ea8;
+            --accent-bg: #e8f0fb;
+            --accent-bd: #6a9fd8;
+            --green:     #1e6b35;
+            --green-bg:  #e4f2e8;
+            --green-bd:  #6abf87;
+            --red-bg:    #fdecea;
+            --red:       #a33030;
+            --radius:    12px;
+            --radius-sm: 7px;
+            --shadow:    0 2px 12px rgba(0,0,0,0.07);
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 2rem 1rem 4rem;
+        }
+
+        /* ── LAYOUT ── */
+        .wrap {
+            max-width: 820px;
+            margin: 0 auto;
+        }
+
+        /* ── HEADER ── */
+        .app-header {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            margin-bottom: 2rem;
+        }
+        .app-logo {
+            width: 48px; height: 48px;
+            background: var(--accent);
+            border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 26px;
+            flex-shrink: 0;
+        }
+        .app-header h1 {
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: -0.3px;
+            line-height: 1.2;
+        }
+        .app-header p {
+            font-size: 13px;
+            color: var(--text2);
+            margin-top: 2px;
+        }
+
+        /* ── CARDS ── */
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            margin-bottom: 1.25rem;
+            box-shadow: var(--shadow);
+        }
+        .card-label {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.9px;
+            color: var(--text3);
+            margin-bottom: 0.9rem;
+        }
+
+        /* ── DROP ZONE ── */
+        .drop-zone {
+            border: 2px dashed var(--border2);
+            border-radius: var(--radius-sm);
+            padding: 2rem 1rem;
+            text-align: center;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s;
+            background: var(--surface2);
+            position: relative;
+        }
+        .drop-zone:hover, .drop-zone.over {
+            background: var(--accent-bg);
+            border-color: var(--accent-bd);
+        }
+        .drop-zone input[type="file"] {
+            position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+        }
+        .drop-icon { font-size: 32px; margin-bottom: 8px; }
+        .drop-zone h3 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+        .drop-zone p  { font-size: 13px; color: var(--text2); }
+        .drop-tag {
+            display: inline-block;
+            margin-top: 10px;
+            padding: 3px 10px;
+            background: var(--accent-bg);
+            color: var(--accent);
+            border: 1px solid var(--accent-bd);
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.4px;
+        }
+
+        /* ── TITULO ── */
+        #tituloPieza {
+            width: 100%;
+            padding: 10px 14px;
+            font-size: 15px;
+            border: 1px solid var(--border2);
+            border-radius: var(--radius-sm);
+            background: var(--surface2);
+            color: var(--text);
+            font-family: inherit;
+            outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        #tituloPieza:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(28, 94, 168, 0.12);
+        }
+
+        /* ── STATUS ── */
+        #status {
+            font-size: 13px;
+            color: var(--text2);
+            min-height: 20px;
+            padding: 4px 0;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        #status.ok   { color: var(--green); }
+        #status.err  { color: var(--red); }
+        #status.busy { color: var(--accent); }
+
+        .spinner {
+            display: none;
+            width: 14px; height: 14px;
+            border: 2px solid var(--border2);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+        #status.busy .spinner { display: inline-block; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── EDITOR ── */
+        #editor {
+            width: 100%;
+            min-height: 220px;
+            max-height: 420px;
+            border: 1px solid var(--border2);
+            border-radius: var(--radius-sm);
+            padding: 14px;
+            font-size: 20px;
+            overflow-y: auto;
+            background: var(--surface2);
+            outline: none;
+            line-height: 2.2;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        #editor:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(28, 94, 168, 0.12);
+        }
+        #editor:empty::before {
+            content: 'Aquí aparecerán las notas tras cargar un archivo. También puedes escribir directamente.';
+            color: var(--text3);
+            font-size: 14px;
+            font-style: italic;
+            pointer-events: none;
+        }
+
+        /* ── LEYENDA ── */
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 0.75rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid var(--border);
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: var(--text2);
+        }
+        .legend-note {
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 4px;
+            border: 1px solid var(--border2);
+            background: var(--surface);
+        }
+        .legend-note.ul { text-decoration: underline; text-underline-offset: 3px; }
+
+        /* ── BOTONES ── */
+        .btn-row {
+            display: flex;
+            gap: 10px;
+            margin-top: 1rem;
+            flex-wrap: wrap;
+        }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 11px 20px;
+            border: none;
+            border-radius: var(--radius-sm);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: inherit;
+            transition: opacity 0.15s, transform 0.1s;
+            flex: 1;
+            justify-content: center;
+        }
+        .btn:active { transform: scale(0.97); }
+        .btn-a4 {
+            background: var(--accent);
+            color: #fff;
+        }
+        .btn-a6 {
+            background: var(--green);
+            color: #fff;
+        }
+        .btn:hover { opacity: 0.88; }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn-icon { font-size: 16px; }
+
+        /* ── GUÍA ── */
+        .guide-card { padding: 0; overflow: hidden; }
+
+        .guide-toggle {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1.1rem 1.5rem;
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 14px;
+            color: var(--text);
+            text-align: left;
+            gap: 10px;
+        }
+        .guide-toggle:hover { background: var(--surface2); }
+        .guide-toggle-left { display: flex; align-items: center; gap: 10px; }
+        .guide-icon { font-size: 18px; }
+        .guide-chevron {
+            font-size: 11px;
+            color: var(--text3);
+            transition: transform 0.2s;
+            flex-shrink: 0;
+        }
+        .guide-chevron.open { transform: rotate(180deg); }
+
+        .guide-body {
+            padding: 0 1.5rem 1.5rem;
+            border-top: 1px solid var(--border);
+        }
+        .guide-intro {
+            font-size: 14px;
+            color: var(--text2);
+            line-height: 1.6;
+            margin: 1rem 0;
+        }
+
+        .guide-steps { display: flex; flex-direction: column; gap: 1.25rem; }
+
+        .guide-step {
+            display: flex;
+            gap: 14px;
+            align-items: flex-start;
+        }
+        .gs-num {
+            width: 28px; height: 28px;
+            border-radius: 50%;
+            background: var(--accent);
+            color: #fff;
+            font-size: 13px;
+            font-weight: 700;
+            display: flex; align-items: center; justify-content: center;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+        .gs-body h3 {
+            font-size: 14px;
+            font-weight: 700;
+            margin-bottom: 5px;
+            color: var(--text);
+        }
+        .gs-body p, .gs-body ul {
+            font-size: 13px;
+            color: var(--text2);
+            line-height: 1.6;
+        }
+        .gs-body ul {
+            padding-left: 1.2rem;
+            margin-top: 5px;
+        }
+        .gs-body ul li { margin-bottom: 3px; }
+
+        .guide-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 10px;
+            padding: 7px 14px;
+            background: var(--accent-bg);
+            color: var(--accent);
+            border: 1px solid var(--accent-bd);
+            border-radius: var(--radius-sm);
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+            transition: opacity 0.15s;
+        }
+        .guide-link:hover { opacity: 0.8; }
+
+        .guide-legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 8px;
+        }
+        .gl-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: var(--text2);
+        }
+        .gl-note {
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 4px;
+            border: 1px solid var(--border2);
+            background: var(--surface);
+        }
+        .gl-note.ul { text-decoration: underline; text-underline-offset: 3px; }
+
+        .guide-note {
+            margin-top: 1.25rem;
+            padding: 10px 14px;
+            background: var(--surface2);
+            border-left: 3px solid var(--accent-bd);
+            border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+            font-size: 13px;
+            color: var(--text2);
+            line-height: 1.5;
+        }
+
+        /* ── FOOTER ── */
+        footer {
+            text-align: center;
+            font-size: 12px;
+            color: var(--text3);
+            margin-top: 2.5rem;
+        }
+        footer a { color: var(--text3); text-decoration: none; }
+        footer a:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+
+    <!-- CABECERA -->
+    <header class="app-header">
+        <div class="app-logo" aria-hidden="true">🎵</div>
+        <div>
+            <h1>Transcriptor Directo</h1>
+            <p>Bizkeliza Gaztetxuak · Convierte MusicXML a notación de solfeo (DO RE MI…)</p>
+        </div>
+    </header>
+
+    <!-- GUÍA DE USO -->
+    <div class="card guide-card">
+        <button class="guide-toggle" id="guideToggle" aria-expanded="false" aria-controls="guideBody">
+            <span class="guide-toggle-left">
+                <span class="guide-icon">📖</span>
+                <span><strong>¿Cómo funciona?</strong> — Guía paso a paso</span>
+            </span>
+            <span class="guide-chevron" id="guideChevron">▼</span>
+        </button>
+
+        <div class="guide-body" id="guideBody" hidden>
+
+            <p class="guide-intro">Esta herramienta convierte partituras musicales en notación de solfeo (<strong>DO RE MI FA SOL LA SI</strong>) lista para imprimir. Para usarla necesitas un archivo en formato <strong>MusicXML</strong> (.mxl o .musicxml).</p>
+
+            <div class="guide-steps">
+
+                <div class="guide-step">
+                    <div class="gs-num">1</div>
+                    <div class="gs-body">
+                        <h3>Obtén la partitura en formato MusicXML</h3>
+                        <p>El formato MusicXML es el estándar de intercambio entre editores de partituras. Tienes varias formas de conseguirlo:</p>
+                        <ul>
+                            <li><strong>Desde MuseScore</strong> (recomendado, gratuito): abre la partitura y ve a <em>Archivo → Exportar → MusicXML (.mxl)</em>.</li>
+                            <li><strong>Desde Sibelius o Finale</strong>: <em>Archivo → Exportar → MusicXML</em>.</li>
+                            <li><strong>Desde partiturak.eus u otras webs</strong>: algunas ofrecen descarga directa en .mxl.</li>
+                            <li><strong>Desde un PDF o imagen</strong>: ábrelo en MuseScore (usa <em>Archivo → Importar PDF</em>) y luego expórtalo a MusicXML.</li>
+                        </ul>
+                        <a class="guide-link" href="https://musescore.org/es/download" target="_blank" rel="noopener">
+                            ⬇ Descargar MuseScore gratis (Windows, Mac, Linux)
+                        </a>
+                    </div>
+                </div>
+
+                <div class="guide-step">
+                    <div class="gs-num">2</div>
+                    <div class="gs-body">
+                        <h3>Carga el archivo en esta herramienta</h3>
+                        <p>Arrastra el archivo <strong>.mxl</strong> o <strong>.musicxml</strong> a la zona de carga, o pulsa para seleccionarlo desde tu ordenador. La herramienta leerá las notas automáticamente y las mostrará en solfeo.</p>
+                    </div>
+                </div>
+
+                <div class="guide-step">
+                    <div class="gs-num">3</div>
+                    <div class="gs-body">
+                        <h3>Revisa y edita el resultado</h3>
+                        <p>Las notas aparecen en el editor con sus marcas:</p>
+                        <div class="guide-legend">
+                            <div class="gl-item"><span class="gl-note ul">DO</span> nota aguda <em>(subrayado)</em></div>
+                            <div class="gl-item"><span class="gl-note">#</span> sostenido <em>(símbolo encima)</em></div>
+                            <div class="gl-item"><span class="gl-note">b</span> bemol <em>(símbolo encima)</em></div>
+                            <div class="gl-item"><span class="gl-note" style="color:#aaa">·</span> silencio</div>
+                        </div>
+                        <p style="margin-top:8px">Puedes hacer clic directamente sobre cualquier nota del editor y modificarla a mano.</p>
+                    </div>
+                </div>
+
+                <div class="guide-step">
+                    <div class="gs-num">4</div>
+                    <div class="gs-body">
+                        <h3>Escribe el título y exporta a PDF</h3>
+                        <p>Escribe el nombre de la pieza en el campo de título. Luego elige el formato:</p>
+                        <ul>
+                            <li><strong>A4 Vertical</strong> — para imprimir en papel estándar o proyectar.</li>
+                            <li><strong>A6 Horizontal</strong> — tamaño reducido, ideal para llevar en el atril.</li>
+                        </ul>
+                        <p style="margin-top:6px">El PDF se descarga directamente en tu ordenador.</p>
+                    </div>
+                </div>
+
+            </div><!-- /guide-steps -->
+
+            <div class="guide-note">
+                💡 <strong>Consejo:</strong> Si la partitura tiene varias partes (txistu 1, txistu 2, silbote…), MuseScore permite exportar cada voz por separado. Exporta solo la parte que necesites antes de cargarla aquí.
+            </div>
+
+        </div><!-- /guide-body -->
+    </div>
+
+    <!-- CARGA DE ARCHIVO -->
+    <div class="card">
+        <div class="card-label">1 · Cargar partitura</div>
+        <div class="drop-zone" id="dropZone">
+            <input type="file" id="fileInput" accept=".mxl,.musicxml,.xml" aria-label="Seleccionar archivo MusicXML">
+            <div class="drop-icon">📂</div>
+            <h3>Arrastra aquí tu archivo o pulsa para seleccionar</h3>
+            <p>Compatible con archivos exportados desde MuseScore, Sibelius, Finale…</p>
+            <span class="drop-tag">.mxl &nbsp;·&nbsp; .musicxml &nbsp;·&nbsp; .xml</span>
+        </div>
+    </div>
+
+    <!-- TÍTULO -->
+    <div class="card">
+        <div class="card-label">2 · Título de la pieza</div>
+        <input type="text" id="tituloPieza" placeholder="Ej: Agur Jaunak, Arin-arin, El Caserío…">
+    </div>
+
+    <!-- EDITOR -->
+    <div class="card">
+        <div class="card-label">3 · Notas en solfeo <span style="font-weight:400;text-transform:none;letter-spacing:0">(puedes editar directamente)</span></div>
+
+        <div id="status" role="status" aria-live="polite">
+            <span class="spinner"></span>
+            <span id="statusText">Carga un archivo para comenzar</span>
+        </div>
+
+        <div id="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Editor de notas en solfeo"></div>
+
+        <div class="legend">
+            <div class="legend-item"><span class="legend-note ul">DO</span> nota aguda (subrayado)</div>
+            <div class="legend-item"><span class="legend-note">#</span> sostenido (encima)</div>
+            <div class="legend-item"><span class="legend-note">b</span> bemol (encima)</div>
+            <div class="legend-item"><span class="legend-note" style="color:var(--text3)">·</span> silencio</div>
+        </div>
+    </div>
+
+    <!-- EXPORTAR -->
+    <div class="card">
+        <div class="card-label">4 · Exportar PDF</div>
+        <div class="btn-row">
+            <button id="btnA4" class="btn btn-a4" disabled>
+                <span class="btn-icon">📄</span> PDF A4 Vertical
+            </button>
+            <button id="btnA6" class="btn btn-a6" disabled>
+                <span class="btn-icon">📋</span> PDF A6 Horizontal
+            </button>
+        </div>
+    </div>
+
+</div>
+
+<footer>
+    <p>Bizkeliza Gaztetxuak &nbsp;·&nbsp; <a href="https://bizkeliza.org" target="_blank" rel="noopener">bizkeliza.org</a></p>
+</footer>
+
+<script>
+    const editor      = document.getElementById('editor');
+    const statusEl    = document.getElementById('status');
+    const statusText  = document.getElementById('statusText');
+    const tituloInput = document.getElementById('tituloPieza');
+    const btnA4       = document.getElementById('btnA4');
+    const btnA6       = document.getElementById('btnA6');
+    const dropZone    = document.getElementById('dropZone');
+
+    const SOLFEO = { C: 'DO', D: 'RE', E: 'MI', F: 'FA', G: 'SOL', A: 'LA', B: 'SI' };
+
+    // ── Status helpers ──────────────────────────────────────────────────────
+    function setStatus(msg, type = '') {
+        statusEl.className = type;
+        statusText.textContent = msg;
+    }
+
+    // ── Drag & drop visual ──────────────────────────────────────────────────
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
+    dropZone.addEventListener('dragleave', ()  => dropZone.classList.remove('over'));
+    dropZone.addEventListener('drop', e => {
+        e.preventDefault();
+        dropZone.classList.remove('over');
+        const file = e.dataTransfer.files[0];
+        if (file) procesarArchivo(file);
+    });
+
+    document.getElementById('fileInput').addEventListener('change', e => {
+        const file = e.target.files[0];
+        if (file) procesarArchivo(file);
+    });
+
+    // ── Extraer MusicXML (.mxl es un ZIP) ──────────────────────────────────
+    async function extraerMusicXML(file) {
+        const nombre = file.name.toLowerCase();
+        if (nombre.endsWith('.mxl')) {
+            const buffer = await file.arrayBuffer();
+            const zip = await JSZip.loadAsync(buffer);
+
+            let rootPath = null;
+            const container = zip.file('META-INF/container.xml');
+            if (container) {
+                const containerText = await container.async('text');
+                const containerDoc  = new DOMParser().parseFromString(containerText, 'text/xml');
+                rootPath = containerDoc.getElementsByTagName('rootfile')[0]?.getAttribute('full-path');
+            }
+            if (!rootPath || !zip.file(rootPath)) {
+                rootPath = Object.keys(zip.files).find(n =>
+                    n.toLowerCase().endsWith('.xml') && !n.startsWith('META-INF/'));
+            }
+            if (!rootPath || !zip.file(rootPath)) {
+                throw new Error('No se ha encontrado la partitura dentro del .mxl');
+            }
+            return await zip.file(rootPath).async('text');
+        }
+        return await file.text();
+    }
+
+    // ── Procesar archivo ────────────────────────────────────────────────────
+    async function procesarArchivo(file) {
+        setStatus('Leyendo archivo…', 'busy');
+        btnA4.disabled = true;
+        btnA6.disabled = true;
+
+        try {
+            const xmlText = await extraerMusicXML(file);
+            const xml = new DOMParser().parseFromString(xmlText, 'text/xml');
+            if (xml.getElementsByTagName('parsererror').length) {
+                throw new Error('El contenido extraído no es un XML válido.');
+            }
+
+            // Intentar rellenar el título desde el XML si el campo está vacío
+            if (!tituloInput.value.trim()) {
+                const workTitle = xml.querySelector('work-title, movement-title');
+                if (workTitle?.textContent.trim()) {
+                    tituloInput.value = workTitle.textContent.trim();
+                }
+            }
+
+            const notes = xml.getElementsByTagName('note');
+            let html = '';
+            for (let note of notes) {
+                const esSilencio = note.getElementsByTagName('rest').length > 0;
+                const stepRaw    = note.getElementsByTagName('step')[0]?.textContent || '';
+                const step       = esSilencio ? '·' : (SOLFEO[stepRaw] || stepRaw);
+                const octave     = Number(note.getElementsByTagName('octave')[0]?.textContent || '4');
+                const alter      = note.getElementsByTagName('alter')?.[0]?.textContent || '';
+                const sym        = alter === '1' ? '#' : (alter === '-1' ? 'b' : '');
+
+                // Notas fuera de octava 4 → subrayado
+                const style = (!esSilencio && octave !== 4)
+                    ? 'text-decoration:underline; text-underline-offset:6px;'
+                    : '';
+
+                html += `<span style="display:inline-flex;flex-direction:column-reverse;align-items:center;margin-right:15px;margin-bottom:18px;">
+                            <span style="font-weight:700;font-size:20px;${style}">${step}</span>
+                            <span style="font-size:12px;height:15px;font-weight:600;color:#555;">${sym}</span>
+                         </span>`;
+            }
+
+            editor.innerHTML = html || '<p style="color:#999;font-size:14px;">No se han encontrado notas en este archivo.</p>';
+            setStatus(`✓ ${notes.length} elementos cargados · Puedes editar el resultado`, 'ok');
+            btnA4.disabled = false;
+            btnA6.disabled = false;
+
+        } catch (err) {
+            console.error(err);
+            setStatus('Error: ' + err.message, 'err');
+        }
+    }
+
+    // ── Habilitar botones si el editor tiene contenido ──────────────────────
+    editor.addEventListener('input', () => {
+        const hasContent = editor.innerText.trim().length > 0;
+        btnA4.disabled = !hasContent;
+        btnA6.disabled = !hasContent;
+    });
+
+    // ── Generar PDF ─────────────────────────────────────────────────────────
+    function generarPDF(formato) {
+        const { jsPDF } = window.jspdf;
+        let orientation, pageFormat, margenMM;
+        if (formato === 'a4') {
+            orientation = 'portrait';
+            pageFormat  = 'a4';
+            margenMM    = 14;
+        } else {
+            orientation = 'landscape';
+            pageFormat  = 'a6';
+            margenMM    = 6;
+        }
+
+        const doc             = new jsPDF({ orientation, unit: 'mm', format: pageFormat });
+        const anchoPaginaMM   = doc.internal.pageSize.getWidth();
+        const anchoContenidoMM = anchoPaginaMM - margenMM * 2;
+        const ANCHO_REF_PX    = 760;
+
+        const wrapper = document.createElement('div');
+        wrapper.style.cssText = `position:fixed;left:-9999px;top:0;width:${ANCHO_REF_PX}px;font-family:sans-serif;background:#fff;`;
+
+        const titulo = tituloInput.value.trim();
+        if (titulo) {
+            const h1 = document.createElement('div');
+            h1.textContent    = titulo;
+            h1.style.cssText  = 'font-size:26px;font-weight:700;text-align:center;margin-bottom:18px;';
+            wrapper.appendChild(h1);
+        }
+
+        const notasClone = editor.cloneNode(true);
+        notasClone.removeAttribute('contenteditable');
+        notasClone.style.border = 'none';
+        notasClone.style.height = 'auto';
+        notasClone.style.background = '#fff';
+        wrapper.appendChild(notasClone);
+        document.body.appendChild(wrapper);
+
+        setStatus('Generando PDF…', 'busy');
+        btnA4.disabled = true;
+        btnA6.disabled = true;
+
+        doc.html(wrapper, {
+            x: margenMM, y: margenMM,
+            width: anchoContenidoMM,
+            windowWidth: ANCHO_REF_PX,
+            callback: function(pdf) {
+                document.body.removeChild(wrapper);
+                pdf.save((titulo || 'Partitura') + '.pdf');
+                setStatus('✓ PDF descargado', 'ok');
+                btnA4.disabled = false;
+                btnA6.disabled = false;
+            }
+        });
+    }
+
+    btnA4.addEventListener('click', () => generarPDF('a4'));
+    btnA6.addEventListener('click', () => generarPDF('a6'));
+
+    // ── Guía toggle ─────────────────────────────────────────────────────────
+    const guideToggle  = document.getElementById('guideToggle');
+    const guideBody    = document.getElementById('guideBody');
+    const guideChevron = document.getElementById('guideChevron');
+
+    guideToggle.addEventListener('click', () => {
+        const isOpen = !guideBody.hidden;
+        guideBody.hidden = isOpen;
+        guideToggle.setAttribute('aria-expanded', String(!isOpen));
+        guideChevron.classList.toggle('open', !isOpen);
+    });
+</script>
+</body>
+</html>
